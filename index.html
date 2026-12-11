@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tapis — Solana Token Due-Diligence Agent</title>
+<meta name="description" content="Grounded risk memos for long-tail Solana tokens, powered by CoinGecko API data and Solana onchain checks.">
+<link rel="stylesheet" href="styles.css"></head>
+<body>
+<header><div class="brand"><span class="mark">◍</span> TAPIS</div>
+<div class="head-right"><span class="powered">Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko</a></span>
+<button id="lang" class="ghost" aria-label="Language">EN</button></div></header>
+<main>
+<section class="hero">
+<p class="eyebrow" id="eyebrow"></p><h1 id="title"></h1><p class="sub" id="subtitle"></p>
+<form id="form"><input id="q" autocomplete="off" spellcheck="false"><button id="go" type="submit"></button></form>
+<div class="examples" id="examples"></div>
+<p class="note" id="privacy"></p>
+</section>
+<section id="status" class="status hidden" aria-live="polite"></section>
+<section id="candidates"></section>
+<section id="report"></section>
+</main>
+<footer><span id="foot"></span> · Market data provided by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> · Onchain data: Solana JSON-RPC</footer>
+<script src="app.js"></script></body></html>
