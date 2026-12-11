@@ -29,6 +29,7 @@ const I18N = {
     volatility: "Volatilitas harian 30 hari", venues: "Pasar/ticker terlacak", topVenue: "Porsi volume venue terbesar",
     mint: "Alamat mint", mintAuth: "Mint authority", freezeAuth: "Freeze authority",
     supply: "Supply onchain", decimals: "Desimal", top10: "10 akun token terbesar",
+    topHolders: "10 holder terbesar (CoinGecko Analyst)", topHolder1: "Holder terbesar",
     none: "Tidak ada (dicabut)", live: "MASIH AKTIF", na: "Tidak tersedia",
     native: "Aset native Solana — tidak ada akun mint SPL untuk diperiksa.",
     copy: "Salin memo", download: "Unduh bukti JSON", copied: "Tersalin ✓",
@@ -56,6 +57,7 @@ const I18N = {
     volatility: "30-day daily volatility", venues: "Tracked tickers", topVenue: "Largest venue volume share",
     mint: "Mint address", mintAuth: "Mint authority", freezeAuth: "Freeze authority",
     supply: "Onchain supply", decimals: "Decimals", top10: "10 largest token accounts",
+    topHolders: "Top 10 holders (CoinGecko Analyst)", topHolder1: "Largest holder",
     none: "None (revoked)", live: "STILL LIVE", na: "Unavailable",
     native: "Native Solana asset — there is no SPL mint account to inspect.",
     copy: "Copy memo", download: "Download evidence JSON", copied: "Copied ✓",
@@ -69,7 +71,7 @@ const I18N = {
   },
 };
 
-let lang = "id", last = null, proxy = null; // proxy: true = local server holds the API key
+let lang = "id", last = null, proxy = null, proxyKey = false; // proxy: true = local server holds the API key
 const $ = (s) => document.querySelector(s);
 const t = () => I18N[lang];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -86,7 +88,8 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length 
 /* ---------- data layer ---------- */
 async function detectProxy() {
   if (proxy !== null || location.protocol === "file:") { proxy = proxy ?? false; return; }
-  try { const r = await fetch("/api/health"); proxy = r.ok && (await r.json()).tapis === true; }
+  try { const r = await fetch("/api/health"); const j = r.ok ? await r.json() : {};
+    proxy = j.tapis === true; proxyKey = proxy && j.keyConfigured === true; }
   catch { proxy = false; }
 }
 async function cg(path) {
@@ -134,6 +137,22 @@ function tickerStats(tickers) {
     topShare: total && top ? (top[1] / total) * 100 : null,
     staleShare: tickers?.length ? (tickers.filter((x) => x.is_stale).length / tickers.length) * 100 : null };
 }
+/* CoinGecko Analyst top_holders (Beta): holders carry their share of
+   supply as a percentage string. Returns null on any shape we cannot
+   trust, so a bad response degrades to "unavailable", never a guess. */
+function holderStats(resp) {
+  const holders = resp?.data?.attributes?.holders;
+  if (!Array.isArray(holders) || !holders.length) return null;
+  const rows = holders.map((h) => ({ rank: h.rank, address: h.address, label: h.label || null,
+    percentage: Number(h.percentage), valueUsd: Number(h.value) }))
+    .filter((h) => Number.isFinite(h.percentage) && h.percentage >= 0)
+    .sort((a, b) => (a.rank || 99) - (b.rank || 99));
+  if (!rows.length) return null;
+  return { rows, count: rows.length,
+    top1Share: rows[0].percentage,
+    top10Share: rows.slice(0, 10).reduce((a, h) => a + h.percentage, 0),
+    updatedAt: resp.data.attributes.last_updated_at || null };
+}
 /* Transparent rule book. Each flag carries its points and the evidence
    behind it in both languages; the score is just the sum, capped at 100.
    Missing data scores nothing (except "not listed", which is itself a
@@ -154,12 +173,18 @@ function assess(d) {
       ["Freeze authority still live", `${d.mintInfo.freezeAuthority} can freeze token accounts, including yours.`]);
     else add("grn", 0, ["Freeze authority dicabut", "Tidak ada akun yang bisa membekukan token ini."], ["Freeze authority revoked", "No account can freeze this token."]);
   }
-  if (isNum(d.top10Share)) {
-    if (d.top10Share > 50) add("red", 15, ["Konsentrasi akun sangat tinggi", `10 akun token terbesar memegang ${pct(d.top10Share)} supply. Catatan: akun bisa berupa pool DEX atau wallet bursa, bukan selalu satu orang.`],
-      ["Very high account concentration", `The 10 largest token accounts hold ${pct(d.top10Share)} of supply. Note: accounts can be DEX pools or exchange wallets, not always one person.`]);
-    else if (d.top10Share > 30) add("amb", 8, ["Konsentrasi akun tinggi", `10 akun token terbesar memegang ${pct(d.top10Share)} supply (bisa termasuk pool/bursa).`],
-      ["High account concentration", `The 10 largest token accounts hold ${pct(d.top10Share)} of supply (may include pools/exchanges).`]);
-    else add("grn", 0, ["Konsentrasi akun tersebar", `10 akun token terbesar hanya ${pct(d.top10Share)} supply.`], ["Spread-out accounts", `The 10 largest token accounts hold only ${pct(d.top10Share)} of supply.`]);
+  // Prefer CoinGecko Analyst holder data (labelled holders) over raw RPC
+  // token accounts (which can be pools/exchanges) when both exist.
+  const conc = isNum(d.holders?.top10Share) ? d.holders.top10Share : d.top10Share;
+  const concSrc = isNum(d.holders?.top10Share) ? "holders" : "accounts";
+  if (isNum(conc)) {
+    const whoId = concSrc === "holders" ? "10 holder terbesar (data CoinGecko Analyst, Beta)" : "10 akun token terbesar";
+    const whoEn = concSrc === "holders" ? "The top 10 holders (CoinGecko Analyst data, Beta)" : "The 10 largest token accounts";
+    if (conc > 50) add("red", 15, ["Konsentrasi sangat tinggi", `${whoId} memegang ${pct(conc)} supply. Catatan: holder/akun bisa berupa pool DEX atau wallet bursa, bukan selalu satu orang.`],
+      ["Very high concentration", `${whoEn} hold ${pct(conc)} of supply. Note: holders/accounts can be DEX pools or exchange wallets, not always one person.`]);
+    else if (conc > 30) add("amb", 8, ["Konsentrasi tinggi", `${whoId} memegang ${pct(conc)} supply (bisa termasuk pool/bursa).`],
+      ["High concentration", `${whoEn} hold ${pct(conc)} of supply (may include pools/exchanges).`]);
+    else add("grn", 0, ["Konsentrasi tersebar", `${whoId} hanya ${pct(conc)} supply.`], ["Spread-out holders", `${whoEn} hold only ${pct(conc)} of supply.`]);
   }
   if (isNum(d.turnover)) {
     if (d.turnover < 0.5) add("red", 15, ["Likuiditas tipis", `Volume 24 jam hanya ${pct(d.turnover, 2)} dari market cap — keluar dalam jumlah besar kemungkinan menggerakkan harga keras.`],
@@ -188,7 +213,7 @@ function assess(d) {
     ["Jauh di bawah ATH", `${pct(d.athChange)} dari harga tertinggi sepanjang masa.`],
     ["Far below ATH", `${pct(d.athChange)} from its all-time high.`]);
   const score = Math.min(100, flags.reduce((a, f) => a + f.pts, 0));
-  const checks = [!!d.coin, !!d.mintInfo || d.native, isNum(d.top10Share) || d.native, isNum(d.turnover), isNum(d.volatility), !!d.comps?.rows?.length];
+  const checks = [!!d.coin, !!d.mintInfo || d.native, isNum(conc) || d.native, isNum(d.turnover), isNum(d.volatility), !!d.comps?.rows?.length];
   return { flags, score, coverage: Math.round((checks.filter(Boolean).length / checks.length) * 100),
     band: score < 20 ? 0 : score < 45 ? 1 : score < 70 ? 2 : 3 };
 }
@@ -260,6 +285,18 @@ async function run(query, forcedId) {
         }
         if (d.largest?.length && Number(d.mintInfo.supply) > 0)
           d.top10Share = (d.largest.slice(0, 10).reduce((a, x) => a + Number(x.amount), 0) / Number(d.mintInfo.supply)) * 100;
+      }
+      // Analyst-only endpoint: only attempted when the local server holds
+      // a key, so the public static build never fires a doomed 401 and the
+      // key itself never reaches the browser.
+      await detectProxy();
+      if (proxyKey) {
+        try {
+          d.holders = holderStats(await cg(`/onchain/networks/solana/tokens/${mint}/top_holders?holders=10`));
+          if (d.holders) note("CoinGecko onchain top holders (Analyst, Beta)",
+            "https://docs.coingecko.com/reference/top-token-holders-token-address");
+          else d.errors.push(lang === "id" ? "Data holder CoinGecko kosong untuk mint ini." : "CoinGecko holder data was empty for this mint.");
+        } catch (e) { d.errors.push(e.message + " — holder data unavailable this run"); }
       }
     }
     step(4);
@@ -341,7 +378,9 @@ function render() {
       ${metric(L.freezeAuth, d.mintInfo.freezeAuthority ? `<span class="mid">${L.live}</span>` : `<span class="low">${L.none}</span>`, rpcSrc)}
       ${metric(L.supply, num(Number(d.mintInfo.supply) / 10 ** d.mintInfo.decimals), rpcSrc)}
       ${metric(L.decimals, d.mintInfo.decimals, esc(d.mintInfo.program || "") + " · " + rpcSrc)}
-      ${metric(L.top10, isNum(d.top10Share) ? pct(d.top10Share) : L.na, rpcSrc)}
+      ${d.holders ? metric(L.topHolders, pct(d.holders.top10Share), cgSrc) +
+        metric(L.topHolder1, pct(d.holders.top1Share), esc(d.holders.rows[0]?.label || "") + " · " + cgSrc)
+        : metric(L.top10, isNum(d.top10Share) ? pct(d.top10Share) : L.na, rpcSrc)}
       ${metric(L.mint, `<span class="small">${esc(d.mint)}</span>`, `<a href="https://solscan.io/token/${esc(d.mint)}" target="_blank" rel="noopener">Solscan</a>`)}
     </div>` : `<p class="mut">${esc(L.na)}</p>`) + "</div>";
   if (d.comps?.rows?.length) h += `<div class="card"><h3>${esc(L.comps)}</h3>
@@ -389,4 +428,4 @@ if (typeof document !== "undefined") {
   const q = new URLSearchParams(location.search).get("q");
   if (q) { $("#q").value = q; run(q); }
 }
-if (typeof module !== "undefined") module.exports = { assess, dailyVolatility, tickerStats, BASE58 };
+if (typeof module !== "undefined") module.exports = { assess, dailyVolatility, tickerStats, holderStats, BASE58 };

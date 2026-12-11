@@ -85,6 +85,7 @@ CoinGecko is the market core of the product — without it there is no memo:
 | `GET /coins/{id}` (market data + tickers) | Price, cap, volume, turnover, ATH distance, categories, venue concentration, stale tickers |
 | `GET /coins/{id}/market_chart` | 30-day chart and computed daily volatility |
 | `GET /coins/categories/list` + `GET /coins/markets?category=` | Same-category comparables and median peer turnover |
+| `GET /onchain/networks/solana/tokens/{mint}/top_holders` (Analyst, Beta) | Labelled top-10 holder concentration, local server with key only |
 
 With `COINGECKO_API_KEY` set, the local server sends it as
 `x-cg-pro-api-key` to the pro host (Analyst/paid) or `x-cg-demo-api-key`
@@ -102,21 +103,29 @@ exchange wallets). The official RPC is tried first with a public fallback,
 because the official endpoint rate-limits shared IPs — observed live while
 building this. Native SOL is handled as what it is: no SPL mint to inspect.
 
-## Verified live (11 Dec 2026, public API, no key)
+## Verified live (11 Dec 2026)
 
-- **BONK by ticker** — 4 symbol matches surfaced, #161 checked: risk
-  10/100, coverage 83%, mint + freeze authority revoked onchain, turnover
-  8.79%, 100 tracked tickers, Solana Meme comparables. Largest-accounts
-  call was rate-limited by public RPCs and reported as unavailable.
+- **BONK by ticker, Analyst key via local server** — 4 symbol matches
+  surfaced, #160 checked: risk 18/100, coverage 100%, mint + freeze
+  authority revoked onchain, turnover 8.68%, 100 tracked tickers, Solana
+  Meme comparables, and CoinGecko `top_holders` showed the top 10 holders
+  at 40.4% of supply (largest 10.6%), scored +8 for high concentration.
+  The earlier public no-key run scored 10/100 at 83% coverage because the
+  RPC largest-accounts call was rate-limited and reported unavailable.
+  The public GitHub Pages build has no key, so the Analyst holder feature
+  runs only through the local server with `COINGECKO_API_KEY` in its
+  environment.
 - **BONK by mint address** — resolved via the contract endpoint to the
   same memo.
 - **SOL (English)** — risk 5/100, coverage 100%, native-asset handling.
 
 ## Honest limits / next
 
-- Holder concentration depends on RPC goodwill; with Analyst access this
-  moves to CoinGecko's onchain token holders endpoint, and pool-level
-  liquidity (DEX pools for the mint) joins the memo.
+- Holder concentration: when the local server runs with an Analyst key,
+  the memo uses CoinGecko's onchain `top_holders` endpoint (Beta) and
+  prefers it over raw RPC token accounts; the public static build keeps
+  the RPC largest-accounts check. Verified live 11 Dec 2026 (BONK top 10
+  = 40.4%). Pool-level DEX liquidity is still next.
 - The rule book is deliberately simple and fully visible in `app.js`
   (`assess()`); thresholds are judgement calls, not backtested alpha.
 - Public CoinGecko limits mean a few checks per minute without a key;
