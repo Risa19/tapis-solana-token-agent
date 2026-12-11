@@ -11,6 +11,10 @@ built for a specific real user: an Indonesian free-mint and airdrop hunter
 who checks unknown tokens every day and needs the answer in plain
 Indonesian, with receipts — not a vibes score from a chatbot.
 
+**Live app:** https://risa19.github.io/tapis-solana-token-agent/
+**Demo video (2m08s):** https://risa19.github.io/tapis-solana-token-agent/tapis-demo.mp4
+**Repo:** https://github.com/Risa19/tapis-solana-token-agent
+
 ![BONK memo, Indonesian](screenshots/bonk.png)
 ![SOL memo, English](screenshots/sol-en.png)
 
